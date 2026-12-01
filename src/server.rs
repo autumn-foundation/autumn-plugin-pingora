@@ -129,6 +129,8 @@ pub struct Launch {
     pub max_connections_per_ip: usize,
     pub grace: Duration,
     pub health_interval: Option<Duration>,
+    /// DNS refresh interval. `None`: resolve at boot only.
+    pub resolve_interval: Option<Duration>,
 }
 
 /// The result of [`start`].
@@ -162,7 +164,18 @@ pub fn start(shared: &Arc<Shared>, launch: Launch) -> Result<Started, PingoraErr
     let _ = shared.local_addr.set(addr);
     let _ = shared.pools.set((launch.route_names, launch.pools.clone()));
     if let Some(interval) = launch.health_interval {
-        tokio::spawn(check_health(launch.pools, interval, shared.stop.clone()));
+        tokio::spawn(check_health(
+            launch.pools.clone(),
+            interval,
+            shared.stop.clone(),
+        ));
+    }
+    if let Some(interval) = launch.resolve_interval {
+        tokio::spawn(refresh_upstreams(
+            launch.pools,
+            interval,
+            shared.stop.clone(),
+        ));
     }
     let limit =
         (launch.max_connections > 0).then(|| Arc::new(Semaphore::new(launch.max_connections)));
@@ -193,6 +206,20 @@ async fn check_health(pools: Arc<Vec<Pool>>, interval: Duration, stop: Cancellat
             () = stop.cancelled() => return,
             _ = ticker.tick() => {
                 futures_util::future::join_all(pools.iter().map(Pool::check)).await;
+            }
+        }
+    }
+}
+
+/// Resolve the upstreams again until shutdown. Boot did the first round.
+async fn refresh_upstreams(pools: Arc<Vec<Pool>>, interval: Duration, stop: CancellationToken) {
+    let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = stop.cancelled() => return,
+            _ = ticker.tick() => {
+                futures_util::future::join_all(pools.iter().map(Pool::refresh)).await;
             }
         }
     }

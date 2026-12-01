@@ -100,7 +100,8 @@ pub struct Route {
     /// Path prefix to match, on a segment boundary: `/api` matches `/api`
     /// and `/api/x`, not `/apix`. Default: `/`.
     pub path_prefix: String,
-    /// Upstream addresses, `host:port`. Hostnames resolve at boot.
+    /// Upstream addresses, `host:port`. Hostnames resolve at boot, and
+    /// again each `resolve_interval_ms`.
     pub upstreams: Vec<String>,
     /// Remove `path_prefix` before the request goes upstream.
     /// Default: `false`.
@@ -109,6 +110,11 @@ pub struct Route {
     pub upstream_host: String,
     /// How to pick an upstream. Default: `round_robin`.
     pub selection: Selection,
+    /// Path for an HTTP health check, for example `/ready`. A `2xx`
+    /// response is healthy. The check sends `Host: upstream_host`, or the
+    /// first upstream when `upstream_host` is empty. Empty: a TCP check.
+    /// Default: empty.
+    pub health_check_path: String,
 }
 
 impl Default for Route {
@@ -121,6 +127,7 @@ impl Default for Route {
             strip_prefix: false,
             upstream_host: String::new(),
             selection: Selection::RoundRobin,
+            health_check_path: String::new(),
         }
     }
 }
@@ -155,11 +162,23 @@ pub struct PingoraConfig {
     /// idempotent request once or twice when a pooled connection is stale.
     /// Default: `1`.
     pub max_retries: usize,
-    /// Upstream TCP health check interval. `0`: off. Default: `5000`.
+    /// Upstream health check interval. `0`: off. Default: `5000`.
     pub health_check_interval_ms: u64,
-    /// Health check connect timeout. Must be more than `0`.
-    /// Default: `1000`.
+    /// Health check timeout (connect, and read for HTTP checks). Must be
+    /// more than `0`. Default: `1000`.
     pub health_check_timeout_ms: u64,
+    /// Passed checks in a row before an unhealthy upstream gets traffic
+    /// again. A new upstream from DNS needs them too. `1` to `100`.
+    /// Default: `1`.
+    pub healthy_threshold: usize,
+    /// Failed checks in a row before a healthy upstream stops getting
+    /// traffic. `1` to `100`. Default: `1`.
+    pub unhealthy_threshold: usize,
+    /// Resolve upstream host names again at this interval. New addresses
+    /// get traffic after they pass a health check. When a name does not
+    /// resolve, its last addresses stay. `0`: resolve at boot only.
+    /// Default: `0`.
+    pub resolve_interval_ms: u64,
     /// Largest request body. Bigger requests get 413. `0`: off.
     /// Default: `10485760` (10 MiB).
     pub max_request_body_bytes: u64,
@@ -196,6 +215,9 @@ impl Default for PingoraConfig {
             max_retries: 1,
             health_check_interval_ms: 5_000,
             health_check_timeout_ms: 1_000,
+            healthy_threshold: 1,
+            unhealthy_threshold: 1,
+            resolve_interval_ms: 0,
             max_request_body_bytes: 10 * 1024 * 1024,
             max_connections: 10_000,
             max_connections_per_ip: 0,
@@ -267,6 +289,9 @@ const fn millis(ms: u64) -> Option<Duration> {
 /// Largest `max_connections`.
 pub const MAX_CONNECTIONS_LIMIT: usize = 1_000_000;
 
+/// Largest `healthy_threshold` and `unhealthy_threshold`.
+pub const MAX_THRESHOLD: usize = 100;
+
 /// Names that metrics use for requests with no route.
 pub const RESERVED_NAMES: [&str; 2] = ["fallback", "unmatched"];
 
@@ -323,6 +348,12 @@ impl PingoraConfig {
     #[must_use]
     pub const fn health_check_timeout(&self) -> Duration {
         Duration::from_millis(self.health_check_timeout_ms)
+    }
+
+    /// Interval to resolve upstream host names again.
+    #[must_use]
+    pub const fn resolve_interval(&self) -> Option<Duration> {
+        millis(self.resolve_interval_ms)
     }
 
     /// Shutdown grace period.
@@ -433,6 +464,16 @@ impl PingoraConfig {
                 )));
             }
         }
+        for (key, value) in [
+            ("healthy_threshold", self.healthy_threshold),
+            ("unhealthy_threshold", self.unhealthy_threshold),
+        ] {
+            if !(1..=MAX_THRESHOLD).contains(&value) {
+                return Err(ConfigError(format!(
+                    "`{key}` must be 1 to {MAX_THRESHOLD}, found {value}"
+                )));
+            }
+        }
         if self.max_connections > MAX_CONNECTIONS_LIMIT {
             return Err(ConfigError(format!(
                 "`max_connections` must be at most {MAX_CONNECTIONS_LIMIT}"
@@ -533,6 +574,13 @@ impl Route {
         self
     }
 
+    /// Check upstream health with `GET path`, for example `/ready`.
+    #[must_use]
+    pub fn health_check_path(mut self, path: impl Into<String>) -> Self {
+        self.health_check_path = path.into();
+        self
+    }
+
     /// Reject a route that cannot work.
     ///
     /// # Errors
@@ -589,8 +637,24 @@ impl Route {
         {
             return fail("`upstream_host` must be a valid Host header value".to_owned());
         }
+        if !valid_check_path(&self.health_check_path) {
+            return fail(format!(
+                "`health_check_path` must be empty or a path that starts with `/`, with no fragment or space, found {:?}",
+                self.health_check_path
+            ));
+        }
         Ok(())
     }
+}
+
+/// Empty, or an origin-form request target: `/path` and an optional query.
+fn valid_check_path(path: &str) -> bool {
+    path.is_empty()
+        || (path.starts_with('/')
+            && path.len() <= 1024
+            && !path.contains('#')
+            && path.parse::<http::uri::PathAndQuery>().is_ok()
+            && !path.chars().any(|c| c.is_whitespace() || c.is_control()))
 }
 
 /// `host:port`, where host is a name, an IPv4 address or `[IPv6]`.

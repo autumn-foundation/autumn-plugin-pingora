@@ -1,10 +1,10 @@
 [package]
 name = "autumn-plugin-pingora"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.97.0"
 license = "Apache-2.0"
-description = "Pingora reverse proxy for Autumn: routes, load balancing, health checks, app fallback, metrics and graceful drain"
+description = "Pingora reverse proxy and fleet load balancer for Autumn: routes, load balancing, /ready health checks, DNS discovery, app fallback, metrics and graceful drain"
 repository = "https://github.com/autumn-foundation/autumn-plugin-pingora"
 readme = "README.md"
 keywords = ["pingora", "autumn", "proxy", "gateway", "plugin"]
@@ -33,7 +33,7 @@ toml = "1.1"
 tracing = "0.1"
 
 [dev-dependencies]
-autumn-web = { version = "0.11", default-features = false, features = ["plugin-conformance"] }
+autumn-web = { version = "0.11", default-features = false, features = ["plugin-conformance", "cluster"] }
 axum = "0.8"
 proptest = "1"
 toml = "1.1"

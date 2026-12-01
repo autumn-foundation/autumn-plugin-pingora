@@ -21,7 +21,7 @@ use crate::metrics::{Metrics, ProxyMetrics};
 use crate::proxy::{Gateway, Timeouts};
 use crate::router::Router;
 use crate::server::{Launch, PingoraHandle, Shared, Started};
-use crate::upstream::Pool;
+use crate::upstream::{Pool, PoolOptions};
 
 /// The name in `Plugin::name`, logs and errors.
 pub const PLUGIN_NAME: &str = "autumn-plugin-pingora";
@@ -319,9 +319,10 @@ async fn launch(
     }
     fit_grace(&mut config, &autumn);
 
+    let options = PoolOptions::from_config(&config);
     let mut pools = Vec::with_capacity(config.routes.len());
     for route in &config.routes {
-        pools.push(Pool::build(route, config.health_check_timeout()).await?);
+        pools.push(Pool::build(route, options).await?);
     }
     let pools = Arc::new(pools);
     let route_names: Vec<String> = config.routes.iter().map(|r| r.name.clone()).collect();
@@ -376,6 +377,7 @@ async fn launch(
             max_connections_per_ip: config.max_connections_per_ip,
             grace: config.shutdown_grace(),
             health_interval: config.health_check_interval(),
+            resolve_interval: config.resolve_interval(),
         },
     )
 }

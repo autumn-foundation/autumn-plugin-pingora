@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0] - 2026-12-01
+
+### Added
+
+- Fleet load balancing (ADR 0005). The proxy can front a fleet of Autumn
+  instances, as Autumn's fleet guide asks of a load balancer.
+- `health_check_path` on a route: an HTTP health check, for example
+  `/ready`. `2xx` is healthy. Empty keeps the TCP check.
+- `healthy_threshold` and `unhealthy_threshold`: checks in a row before
+  an upstream gets or loses traffic.
+- `resolve_interval_ms`: resolve upstream host names again. A new address
+  gets traffic after it passes a check. A failed lookup keeps the last
+  addresses.
+- `fleet` and `cluster` examples. They run real Autumn processes, check
+  each step, and run in CI.
+
 ## [0.4.0] - 2026-11-20
 
 ### Changed

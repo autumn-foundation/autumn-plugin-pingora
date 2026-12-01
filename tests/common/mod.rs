@@ -11,6 +11,8 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use autumn_plugin_pingora::{Fallback, PingoraConfig, PingoraHandle, PingoraPlugin, Route};
@@ -24,6 +26,7 @@ use serde_json::{Value, json};
 /// A running echo upstream.
 pub struct Upstream {
     pub addr: SocketAddr,
+    ready: Arc<AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -31,6 +34,12 @@ impl Upstream {
     /// `host:port` of the upstream.
     pub fn address(&self) -> String {
         self.addr.to_string()
+    }
+
+    /// Make `/ready` answer 200 (`true`) or 503 (`false`), as an Autumn
+    /// app does when it starts to drain.
+    pub fn set_ready(&self, ready: bool) {
+        self.ready.store(ready, Ordering::SeqCst);
     }
 
     /// Stop the upstream and close its listener.
@@ -42,6 +51,7 @@ impl Upstream {
 /// An echo server on a free port. It answers every request with JSON:
 /// `name`, `method`, `target`, `headers` and `body_len`. `/slow/{ms}`
 /// waits before it answers. `/status/{code}` answers with `code`.
+/// `/ready` answers 200, or 503 after `set_ready(false)`.
 pub async fn upstream(name: &'static str) -> Upstream {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     upstream_on(name, listener)
@@ -51,7 +61,22 @@ pub async fn upstream(name: &'static str) -> Upstream {
 pub fn upstream_on(name: &'static str, listener: tokio::net::TcpListener) -> Upstream {
     let addr = listener.local_addr().unwrap();
     let echo_all = move |request: Request| async move { echo(name, request).await };
+    let ready = Arc::new(AtomicBool::new(true));
+    let flag = ready.clone();
     let app = axum::Router::new()
+        .route(
+            "/ready",
+            routing::get(move || {
+                let flag = flag.clone();
+                async move {
+                    if flag.load(Ordering::SeqCst) {
+                        axum::http::StatusCode::OK
+                    } else {
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE
+                    }
+                }
+            }),
+        )
         .route(
             "/slow/{ms}",
             routing::get(move |Path(ms): Path<u64>, request: Request| async move {
@@ -73,7 +98,7 @@ pub fn upstream_on(name: &'static str, listener: tokio::net::TcpListener) -> Ups
         )
         .await;
     });
-    Upstream { addr, task }
+    Upstream { addr, ready, task }
 }
 
 async fn echo(name: &'static str, request: Request) -> axum::Json<Value> {

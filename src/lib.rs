@@ -22,7 +22,8 @@
 //! requests to the Autumn app. It adds:
 //!
 //! - round-robin or consistent-hash load balancing,
-//! - TCP health checks and connect retries,
+//! - TCP or HTTP (`/ready`) health checks and connect retries,
+//! - DNS re-resolution, for a fleet of Autumn instances,
 //! - `X-Forwarded-*` headers,
 //! - body and connection limits,
 //! - a `pingora` indicator in `/actuator/health`,
@@ -46,8 +47,8 @@ mod server;
 mod upstream;
 
 pub use config::{
-    ConfigError, DEFAULT_PORT, DEFAULT_SECTION, Fallback, MAX_CONNECTIONS_LIMIT, PingoraConfig,
-    Resolved, Route, Selection,
+    ConfigError, DEFAULT_PORT, DEFAULT_SECTION, Fallback, MAX_CONNECTIONS_LIMIT, MAX_THRESHOLD,
+    PingoraConfig, Resolved, Route, Selection,
 };
 pub use error::PingoraError;
 pub use lifecycle::{Lifecycle, LifecycleCell, LifecycleEvent};

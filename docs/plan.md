@@ -50,7 +50,8 @@ Ideas, not filtered:
 - Rate limits (`pingora-limits`).
 - Custom `ProxyHttp` filters from the app.
 - Hot restart with socket hand-off.
-- Service discovery (DNS, Kubernetes).
+- Service discovery (DNS, Kubernetes). DNS shipped in 0.5 (ADR 0005).
+- HTTP `/ready` checks for a fleet of Autumn instances. Shipped in 0.5.
 
 ## 3. Reverse brainstorming
 

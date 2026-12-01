@@ -60,7 +60,40 @@ fn defaults_are_safe() {
     assert!(config.max_connections > 0);
     assert_eq!(config.shutdown_grace_ms, 10_000);
     assert_eq!(config.routes, Vec::new());
+    assert_eq!(config.resolve_interval_ms, 0, "resolve at boot only");
+    assert_eq!(config.healthy_threshold, 1);
+    assert_eq!(config.unhealthy_threshold, 1);
+    assert_eq!(Route::default().health_check_path, "", "TCP check");
     config.validate().unwrap();
+}
+
+#[test]
+fn reads_the_fleet_keys_from_toml() {
+    let text = r#"
+[pingora]
+resolve_interval_ms = 10000
+healthy_threshold = 2
+unhealthy_threshold = 3
+
+[[pingora.routes]]
+name = "app"
+upstreams = ["app.internal:3000"]
+health_check_path = "/ready"
+"#;
+    let config = PingoraConfig::from_toml_str(text, "pingora").unwrap();
+    assert_eq!(
+        config.resolve_interval(),
+        Some(std::time::Duration::from_secs(10))
+    );
+    assert_eq!(config.healthy_threshold, 2);
+    assert_eq!(config.unhealthy_threshold, 3);
+    assert_eq!(config.routes[0].health_check_path, "/ready");
+    assert_eq!(PingoraConfig::default().resolve_interval(), None);
+    let route = Route::new("r")
+        .upstream("127.0.0.1:1")
+        .health_check_path("/ready?full=1");
+    assert_eq!(route.health_check_path, "/ready?full=1");
+    with_routes(vec![route]).validate().unwrap();
 }
 
 #[test]
@@ -135,6 +168,13 @@ fn bad_scalar_values_are_rejected() {
             "health_check_timeout_ms",
         ),
         ("[pingora]\nfallback = \"maybe\"", "fallback"),
+        ("[pingora]\nhealthy_threshold = 0", "healthy_threshold"),
+        ("[pingora]\nhealthy_threshold = 101", "healthy_threshold"),
+        ("[pingora]\nunhealthy_threshold = 0", "unhealthy_threshold"),
+        (
+            "[pingora]\nunhealthy_threshold = 101",
+            "unhealthy_threshold",
+        ),
         ("[pingora]\nmax_connections = 1000001", "max_connections"),
         (
             "[pingora]\ntrusted_proxies = [\"10.0.0.0/33\"]",
@@ -193,6 +233,22 @@ fn bad_routes_are_rejected() {
                 r.upstream_host = "evil\r\nx: y".to_owned();
             }),
             "upstream_host",
+        ),
+        (
+            route("a", "/a", "127.0.0.1:1").health_check_path("ready"),
+            "health_check_path",
+        ),
+        (
+            route("a", "/a", "127.0.0.1:1").health_check_path("/a b"),
+            "health_check_path",
+        ),
+        (
+            route("a", "/a", "127.0.0.1:1").health_check_path("/a#b"),
+            "health_check_path",
+        ),
+        (
+            route("a", "/a", "127.0.0.1:1").health_check_path("/a\r\nx: y"),
+            "health_check_path",
         ),
     ];
     for (bad, needle) in cases {

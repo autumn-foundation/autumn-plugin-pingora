@@ -9,14 +9,17 @@ Pingora reverse proxy plugin for Autumn 0.11, on Pingora 0.9. One crate.
 - Test: `cargo test`
 - Docs: `RUSTDOCFLAGS=-D warnings cargo doc --no-deps`
 - Coverage: `cargo llvm-cov --fail-under-lines 85`
-- Example: `cargo run --example gateway`
+- Examples: `cargo run --example gateway` (runs until Ctrl-C);
+  `cargo run --example fleet` and `cargo run --example cluster` check
+  themselves and exit, and CI runs them
 - Pre-commit hook: `git config core.hooksPath .githooks`
 
 ## Layout
 
 `plugin.rs` (builder, `Plugin`, launch, fallback checks), `config.rs`,
-`server.rs` (accept loop, drain, `PingoraHandle`), `proxy.rs`
-(`ProxyHttp`), `upstream.rs` (pools, health checks), `router.rs` and
+`server.rs` (accept loop, drain, health and DNS loops, `PingoraHandle`),
+`proxy.rs` (`ProxyHttp`), `upstream.rs` (pools, discovery, health checks;
+ADR 0005), `router.rs` and
 `forwarded.rs` (pure), `lifecycle.rs`, `metrics.rs`, `health.rs`,
 `error.rs`.
 
@@ -32,6 +35,10 @@ Pingora reverse proxy plugin for Autumn 0.11, on Pingora 0.9. One crate.
 - **Pingora `max_retries` counts all attempts.** Connect retries are
   capped in `fail_to_connect`; `ServerConf.max_retries` adds room for
   stale-connection retries.
+- **A new upstream address starts disabled.** It gets traffic after it
+  passes `healthy_threshold` checks. A failed lookup never empties a pool.
+- **Examples check themselves.** `examples/support` starts child
+  processes; a driver returns `Result`, so `?` drops (kills) them.
 - **Trust forwarded headers by peer only** (`trusted_proxies`, ADR 0004).
   Never add a switch that trusts all clients.
 - **Paths:** `router::unsafe_path` guards every request. Add a test case

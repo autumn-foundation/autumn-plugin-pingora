@@ -240,3 +240,110 @@ async fn a_single_dead_upstream_gives_502_with_default_retries() {
     );
     handle.shutdown().await;
 }
+
+/// Wait until the health of route `r` is `(healthy, total)`.
+async fn wait_health(handle: &autumn_plugin_pingora::PingoraHandle, healthy: usize, total: usize) {
+    let probe = handle.clone();
+    assert!(
+        eventually(move || {
+            let probe = probe.clone();
+            async move { common::health(&probe) == vec![("r".to_owned(), healthy, total)] }
+        })
+        .await,
+        "want {healthy}/{total}, have {:?}",
+        common::health(handle)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_health_checks_follow_ready() {
+    // A draining Autumn app answers 503 on `/ready` while its listener
+    // still accepts. A TCP check keeps it; an HTTP check removes it.
+    let a = upstream("a").await;
+    let b = upstream("b").await;
+    let (_http, handle) = boot(
+        plugin()
+            .configure(|c| c.max_retries = 0)
+            .route(route("r", "/", &[&a, &b]).health_check_path("/ready")),
+    );
+    wait_health(&handle, 2, 2).await;
+
+    b.set_ready(false);
+    wait_health(&handle, 1, 2).await;
+    let seen = names(&handle, 6).await;
+    assert_eq!(seen.get("a"), Some(&6), "{seen:?}");
+
+    b.set_ready(true);
+    wait_health(&handle, 2, 2).await;
+    let seen = names(&handle, 6).await;
+    assert_eq!(seen.get("b"), Some(&3), "{seen:?}");
+    handle.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tcp_health_checks_keep_a_draining_upstream() {
+    let a = upstream("a").await;
+    a.set_ready(false);
+    let (_http, handle) = boot(plugin().route(route("r", "/", &[&a])));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(common::health(&handle), vec![("r".to_owned(), 1, 1)]);
+    handle.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn http_health_checks_want_2xx() {
+    // `/status/204` is 2xx: healthy. `/status/301` is not.
+    let a = upstream("a").await;
+    let (_http, handle) = boot(
+        plugin().route(
+            route("r", "/", &[&a])
+                .upstream_host("app.internal")
+                .health_check_path("/status/204"),
+        ),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(common::health(&handle), vec![("r".to_owned(), 1, 1)]);
+    handle.shutdown().await;
+
+    let (_http, handle) =
+        boot(plugin().route(route("r", "/", &[&a]).health_check_path("/status/301")));
+    wait_health(&handle, 0, 1).await;
+    let (status, _) = get(&handle, "/").await;
+    assert_eq!(status, 503);
+    handle.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unhealthy_threshold_waits_for_failures_in_a_row() {
+    let a = upstream("a").await;
+    let b = upstream("b").await;
+    let (_http, handle) = boot(
+        plugin()
+            .configure(|c| {
+                c.health_check_interval_ms = 50;
+                c.unhealthy_threshold = 100;
+            })
+            .route(route("r", "/", &[&a, &b]).health_check_path("/ready")),
+    );
+    b.set_ready(false);
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(common::health(&handle), vec![("r".to_owned(), 2, 2)]);
+    handle.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upstream_host_names_resolve_again() {
+    let a = upstream("a").await;
+    let (_http, handle) = boot(
+        plugin()
+            .configure(|c| c.resolve_interval_ms = 20)
+            .route(Route::new("r").upstream(format!("localhost:{}", a.addr.port()))),
+    );
+    // Several refresh rounds run. The pool keeps serving.
+    for _ in 0..5 {
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        let (status, body) = get(&handle, "/").await;
+        assert_eq!(status, 200, "{body}");
+    }
+    handle.shutdown().await;
+}

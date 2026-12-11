@@ -4,6 +4,8 @@ Pingora reverse proxy plugin for Autumn 0.11, on Pingora 0.9. One crate.
 
 ## Commands
 
+CI runs each gate through `cargo xtask <task>` (`xtask/src/repo.rs`). `cargo xtask list` shows the commands. `cargo xtask ci` runs all CI tasks in order. A new CI step is a task plus one `run: cargo xtask <task>` line. Do not put logic in the YAML.
+
 - Format: `cargo fmt --all` (CI: `--check`)
 - Lint: `cargo clippy --all-targets -- -D warnings` (pedantic + nursery)
 - Test: `cargo test`

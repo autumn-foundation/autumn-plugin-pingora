@@ -11,6 +11,10 @@ keywords = ["pingora", "autumn", "proxy", "gateway", "plugin"]
 categories = ["web-programming::http-server", "network-programming"]
 exclude = [".github/", "docs/"]
 
+[workspace]
+# The xtask crate is the task runner. It is not published.
+members = [".", "xtask"]
+
 [dependencies]
 # `ws` gives `AppState::shutdown_token` (ADR 0003). Cargo unifies features
 # with the host app.

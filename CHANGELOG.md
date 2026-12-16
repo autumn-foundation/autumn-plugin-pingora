@@ -7,6 +7,8 @@
 
 - **Breaking:** Support `autumn-web` 0.12. The plugin now needs `autumn-web`
   0.12. Apps on `autumn-web` 0.11 stay on 0.5.0.
+- The plugin needs Pingora 0.9.1. Pingora 0.9.0 panics on each TCP
+  connection with tokio 1.54 ("capacity must be greater than zero").
 
 ## [0.5.0] - 2026-12-01
 

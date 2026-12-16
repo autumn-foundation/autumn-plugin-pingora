@@ -1,6 +1,6 @@
 [package]
 name = "autumn-plugin-pingora"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.97.0"
 license = "Apache-2.0"
@@ -18,16 +18,16 @@ members = [".", "xtask"]
 [dependencies]
 # `ws` gives `AppState::shutdown_token` (ADR 0003). Cargo unifies features
 # with the host app.
-autumn-web = { version = "0.11", default-features = false, features = ["ws"] }
+autumn-web = { version = "0.12", default-features = false, features = ["ws"] }
 async-trait = "0.1"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
-pingora-core = { version = "0.9", default-features = false }
-pingora-error = "0.9"
-pingora-http = "0.9"
-pingora-load-balancing = { version = "0.9", default-features = false }
-pingora-proxy = { version = "0.9", default-features = false }
+pingora-core = { version = "0.9.1", default-features = false }
+pingora-error = "0.9.1"
+pingora-http = "0.9.1"
+pingora-load-balancing = { version = "0.9.1", default-features = false }
+pingora-proxy = { version = "0.9.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -37,7 +37,7 @@ toml = "1.1"
 tracing = "0.1"
 
 [dev-dependencies]
-autumn-web = { version = "0.11", default-features = false, features = ["plugin-conformance", "cluster"] }
+autumn-web = { version = "0.12", default-features = false, features = ["plugin-conformance", "cluster"] }
 axum = "0.8"
 proptest = "1"
 toml = "1.1"
